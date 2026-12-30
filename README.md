@@ -34,6 +34,7 @@ Beim ersten Mal sind viele Partien offen. Jeder Lauf rechnet dann etwa 20 Minute
 - **Endspiel** beginnt, wenn höchstens sechs Figuren außer Königen und Bauern auf dem Brett sind. Die **Eröffnung** sind die ersten zehn Züge.
 - **Buch** sind alle Stellungen aus benannten Eröffnungen (Lichess-Datensatz). Wer davon abweicht, hat nicht unbedingt schlecht gespielt.
 - **Gegner** ist der Vergleichswert aus deinen eigenen Partien, also Spieler deiner Stärke.
+- **Verlassene Partien** sind Niederlagen. Die Übersicht zeigt zusätzlich, wie die Ausbeute aussähe, wenn sie mit der Gewinnchance ihrer letzten Stellung zählten. Sie einfach wegzulassen würde beschönigen, weil manche schon verloren waren.
 - **±** ist die statistische Unsicherheit (95 %). Bei 20 Partien liegt sie bei rund 20 Prozentpunkten.
 
 Varianten wie Chess960 und Partien, die ohne Ergebnis abgebrochen wurden, sowie Partien gegen Computer auf Lichess werden nicht erfasst.

@@ -147,6 +147,7 @@ function tiles(list) {
   const [current, before] = [S.score(list), S.score(previous)];
   const [errors, errorsBefore] = [S.errorRates(list), S.errorRates(previous)];
   const conv = S.conversion(list);
+  const stayed = S.scoreWithoutLeaving(list);
   // A change is only shown when both periods hold enough games to compare.
   const change = (a, b, enough, digits) => (enough && a !== null && b !== null
     ? `${signed(a - b, digits)} zum Zeitraum davor` : null);
@@ -155,7 +156,8 @@ function tiles(list) {
   return h('div.tiles', {},
     tile('Partien', num(list.length), `${num(current.W)} S · ${num(current.D)} R · ${num(current.L)} N`, open ? `${num(open)} ohne Engine-Analyse` : null),
     tile('Punktausbeute', percent(current.value), `Unsicherheit ± ${num(current.margin)}`,
-      change(current.value, before.value, current.n >= 10 && before.n >= 10, 0)),
+      change(current.value, before.value, current.n >= 10 && before.n >= 10, 0),
+      stayed ? `${percent(stayed.value)}, wenn ${num(stayed.n)} verlassene Partien nach Stellung zählen` : null),
     tile('Genauigkeit', num(errors.acc, 1), errors.n ? `Gegner ${num(errors.oppAcc, 1)}` : 'noch keine Analyse',
       change(errors.acc, errorsBefore.acc, enough, 1)),
     tile('Patzer pro Partie', num(errors.blunders, 1), errors.n ? `Gegner ${num(errors.oppBlunders, 1)}` : 'noch keine Analyse',

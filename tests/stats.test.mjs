@@ -45,10 +45,18 @@ test('results are grouped by rating gap and empty groups are dropped', () => {
     [['über 100 schwächer', 1, 100], ['etwa gleich stark', 1, 0], ['26–100 stärker', 1, 100]]);
 });
 
-test('only losses from positions that were not lost count as avoidable', () => {
-  const lost = (reason, final) => game({ result: 'L', reason, a: { me: { acc: 80 }, final } });
-  const list = [lost('timeout', 90), lost('abandoned', 50), lost('abandoned', 10), lost('resigned', 60), game({ result: 'L', reason: 'timeout' })];
-  assert.deepEqual(S.avoidable(list), { lost: 4, clock: 1, left: 1, share: 50 });
+const lost = (reason, final) => game({ result: 'L', reason, a: { me: { acc: 80 }, final } });
+
+test('time losses count only if the position was not lost', () => {
+  const list = [lost('timeout', 90), lost('timeout', 10), lost('abandoned', 90), lost('resigned', 60), game({ result: 'L', reason: 'timeout' })];
+  assert.deepEqual(S.lostOnTime(list), { lost: 4, n: 1, share: 25 });
+});
+
+test('games left by the player are rated by their last position', () => {
+  const wins = Array.from({ length: 5 }, () => game({ a: { me: { acc: 80 }, final: 90 } }));
+  const left = [100, 100, 50, 0, 0].map((final) => lost('abandoned', final));
+  assert.deepEqual(S.scoreWithoutLeaving([...wins, ...left]), { n: 5, value: 75 });
+  assert.equal(S.scoreWithoutLeaving([...wins, ...left, game(), game()]), null); // too little is analysed
 });
 
 test('grade order matches the pipeline', () => {

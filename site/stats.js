@@ -210,13 +210,23 @@ export function endings(games) {
   })).filter((row) => row.W + row.L);
 }
 
-/** Analysed losses by clock or by leaving although the final position was at least equal. */
-export function avoidable(games) {
+/** Analysed losses on time although the final position was at least equal. */
+export function lostOnTime(games) {
   const lost = analysed(games).filter((g) => g.result === 'L');
-  const fine = lost.filter((g) => g.a.final >= 50);
-  const count = (reason) => fine.filter((g) => g.reason === reason).length;
-  const [clock, left] = [count('timeout'), count('abandoned')];
-  return { lost: lost.length, clock, left, share: ratio(clock + left, lost.length) };
+  const n = lost.filter((g) => g.reason === 'timeout' && g.a.final >= 50).length;
+  return { lost: lost.length, n, share: ratio(n, lost.length) };
+}
+
+/**
+ * Score if every game the player left counted with the win probability of its last position.
+ * Dropping those games instead would flatter the player, as some were already lost.
+ */
+export function scoreWithoutLeaving(games) {
+  const list = analysed(games);
+  const left = (g) => g.result === 'L' && g.reason === 'abandoned';
+  const n = list.filter(left).length;
+  if (n < 5 || list.length < 0.9 * games.length) return null;
+  return { n, value: (100 * sum(list, (g) => (left(g) ? g.a.final / 100 : POINTS[g.result]))) / list.length };
 }
 
 export function draws(games) {
@@ -279,11 +289,11 @@ export function findings(games) {
   const result = [];
   const names = { o: 'Eröffnung', m: 'Mittelspiel', e: 'Endspiel' };
 
-  const gift = avoidable(games);
-  if (gift.lost >= 20 && gift.share >= 15) {
+  const clock = lostOnTime(games);
+  if (clock.lost >= 20 && clock.share >= 15) {
     result.push({
-      title: 'Du verlierst Partien, die nicht verloren sind',
-      text: `In ${gift.clock + gift.left} von ${gift.lost} Niederlagen (${fmt(gift.share)} %) standest du am Ende mindestens gleich gut: ${gift.clock}-mal lief deine Zeit ab, ${gift.left}-mal hast du die Partie verlassen oder die Verbindung verloren.`,
+      title: 'Die Uhr kostet dich gute Stellungen',
+      text: `In ${clock.n} von ${clock.lost} Niederlagen (${fmt(clock.share)} %) lief deine Zeit ab, obwohl du mindestens gleich gut standest.`,
     });
   }
 
