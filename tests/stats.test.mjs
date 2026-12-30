@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import * as S from '../site/stats.js';
+
+const game = (changes = {}) => ({
+  id: 'x', end: 1_700_000_000, class: 'blitz', rated: true, color: 'w', rating: 900,
+  result: 'W', reason: 'resigned', family: 'Italian Game', a: null, ...changes,
+});
+
+test('score counts draws as half and stays uncertain for few games', () => {
+  const s = S.score([game(), game({ result: 'D' }), game({ result: 'L' }), game({ result: 'L' })]);
+  assert.equal(s.value, 37.5);
+  assert.ok(s.margin > 25);
+  assert.ok(S.score([game(), game()]).margin > 0);
+});
+
+test('previous period does not overlap the current one', () => {
+  const now = 100 * S.DAY;
+  const list = [5, 35, 65, 95].map((d) => game({ end: d * S.DAY }));
+  const filter = { timeClass: 'all', color: 'all', days: 30 };
+  assert.deepEqual(S.filterGames(list, filter, now).map((g) => g.end / S.DAY), [95]);
+  assert.deepEqual(S.previousPeriod(list, filter, now).map((g) => g.end / S.DAY), [65]);
+});
+
+test('rating keeps the last value of a day', () => {
+  const list = [game({ rating: 900 }), game({ rating: 910, end: 1_700_000_060 }), game({ rated: false, rating: 1 })];
+  assert.deepEqual(S.ratingSeries(list).blitz.map((p) => p.y), [910]);
+});
+
+test('no findings without evidence', () => {
+  assert.deepEqual(S.findings([game()]), []);
+});
+
+test('results are grouped by rating gap and empty groups are dropped', () => {
+  const rows = S.byOpponent([game({ oppRating: 700 }), game({ oppRating: 925, result: 'L' }), game({ oppRating: 926 })]);
+  assert.deepEqual(rows.map((r) => [r.name, r.n, r.value]),
+    [['über 100 schwächer', 1, 100], ['etwa gleich stark', 1, 0], ['26–100 stärker', 1, 100]]);
+});
+
+test('abandoned games are reported as a finding', () => {
+  const list = Array.from({ length: 12 }, () => game({ result: 'L', reason: 'abandoned' }));
+  assert.match(S.findings(list)[0].text, /^100 % deiner Niederlagen, weil du die Partie verlassen oder die Verbindung verloren hast\.$/);
+  assert.deepEqual(S.findings(list.slice(0, 5)), []);
+});
+
+test('grade order matches the pipeline', () => {
+  const source = readFileSync(new URL('../pipeline/analysis.py', import.meta.url), 'utf8');
+  assert.equal(source.match(/^GRADES = "(\w+)"/m)[1], S.GRADES);
+});
+
+test('board positions match FENs of python-chess', { skip: !process.env.PYTHON }, async () => {
+  globalThis.document = {};
+  const { positions } = await import('../site/board.js');
+  // Castling both ways, en passant, promotion with capture of a rook.
+  const script = `
+import chess, json, random
+out = []
+for seed in range(60):
+    r, b, moves, fens = random.Random(seed), chess.Board(), [], [chess.STARTING_FEN]
+    while not b.is_game_over() and len(moves) < 200:
+        legal = list(b.legal_moves)
+        special = [m for m in legal if b.is_castling(m) or b.is_en_passant(m) or m.promotion]
+        m = r.choice(special or legal)
+        b.push(m); moves.append(m.uci()); fens.append(b.fen(en_passant="fen"))
+    out.append([moves, fens])
+print(json.dumps(out))`;
+  const cases = JSON.parse(execFileSync(process.env.PYTHON, ['-c', script], { maxBuffer: 1e8 }));
+  for (const [moves, fens] of cases) assert.deepEqual(positions(moves).map((p) => p.fen), fens);
+});

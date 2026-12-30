@@ -1,1 +1,65 @@
 # ChessAnalysis
+
+Holt automatisch deine Chess.com-Partien, analysiert sie mit Stockfish und zeigt Auswertungen und Statistiken auf einer eigenen Webseite. Kostenlos, ohne Chess.com-Login und ohne manuellen Export.
+
+## So funktioniert es
+
+1. Ein GitHub-Workflow fragt alle drei Stunden die öffentliche Chess.com-API nach neuen Partien.
+2. Stockfish 17.1 bewertet jede Stellung der noch nicht analysierten Partien.
+3. Die Ergebnisse landen als JSON in `data/`, die Webseite wird neu veröffentlicht.
+
+Beim ersten Mal sind viele Partien offen. Jeder Lauf rechnet dann etwa 20 Minuten, veröffentlicht den Zwischenstand und startet sich selbst neu, bis alles fertig ist. Rating, Eröffnungen und Ergebnisse sind schon nach dem ersten Lauf vollständig.
+
+## Einrichten
+
+1. Das Repository muss öffentlich sein, damit GitHub Pages kostenlos ist.
+2. **Settings → Pages → Source** auf **GitHub Actions** stellen.
+3. In `config.json` den Benutzernamen eintragen. Jede Änderung auf `main` startet den Workflow. Von Hand geht es unter **Actions → Partien aktualisieren → Run workflow**.
+
+## Einstellungen in `config.json`
+
+| Feld | Bedeutung |
+| --- | --- |
+| `username` | Chess.com-Benutzername. Ein anderer Name löscht die bisherigen Daten und baut sie neu auf. |
+| `since` | Frühester Monat, zum Beispiel `"2024-01"`. `null` heißt alle Partien. |
+| `analyze_months` | Nur Partien der letzten n Monate bekommen eine Engine-Analyse. `null` heißt alle. |
+| `nodes_per_position` | Rechentiefe. Eine Änderung gilt nur für Partien, die noch nicht analysiert sind. |
+
+## Was die Zahlen bedeuten
+
+- **Gewinnchance** und **Genauigkeit** folgen den [offenen Formeln von Lichess](https://lichess.org/page/accuracy). Sie weichen von der Genauigkeit auf Chess.com ab, deren Formel nicht öffentlich ist.
+- **Ungenauigkeit, Fehler, Patzer:** Der Zug kostet mindestens 5, 10 oder 20 Prozentpunkte Gewinnchance. Das sind die von [Chess.com veröffentlichten Grenzen](https://support.chess.com/en/articles/8572705-how-are-moves-classified-what-is-a-blunder-or-brilliant-etc). Chess.com passt die Gewinnchance zusätzlich an das Rating an.
+- **Brillant (!!):** ein korrektes Figurenopfer. **Stark (!):** Jeder andere Zug wäre mindestens 15 Punkte schlechter. Beides sind eigene, einfachere Regeln.
+- **Endspiel** beginnt, wenn höchstens sechs Figuren außer Königen und Bauern auf dem Brett sind. Die **Eröffnung** sind die ersten zehn Züge.
+- **Buch** sind alle Stellungen aus benannten Eröffnungen (Lichess-Datensatz). Wer davon abweicht, hat nicht unbedingt schlecht gespielt.
+- **Gegner** ist der Vergleichswert aus deinen eigenen Partien, also Spieler deiner Stärke.
+- **±** ist die statistische Unsicherheit (95 %). Bei 20 Partien liegt sie bei rund 20 Prozentpunkten.
+
+Varianten wie Chess960 und Partien, die Chess.com ohne Ergebnis abgebrochen hat, werden nicht erfasst.
+
+## Lokal ausführen
+
+Dieselbe Analyse läuft auch auf dem eigenen Rechner, zum Beispiel für größere Tiefe (Python ab 3.12, [Stockfish](https://stockfishchess.org/download/)):
+
+```bash
+pip install -r requirements.txt
+python -m pipeline.update --engine PFAD/ZU/stockfish --minutes 60
+```
+
+Danach `data/` committen und pushen. Bereits analysierte Partien rechnet der Workflow nicht noch einmal.
+
+Tests:
+
+```bash
+pip install pytest
+python -m pytest -q
+PYTHON=python node --test tests/stats.test.mjs
+```
+
+## Herkunft fremder Teile
+
+- Figuren (`site/pieces`): Colin M. L. Burnett, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
+- Eröffnungsbuch (`pipeline/book.txt`): erzeugt aus [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0)
+- [Stockfish](https://github.com/official-stockfish/Stockfish) und [python-chess](https://github.com/niklasf/python-chess) (GPL-3.0) werden beim Ausführen geladen
+
+Kein Angebot von Chess.com und nicht mit Chess.com verbunden.

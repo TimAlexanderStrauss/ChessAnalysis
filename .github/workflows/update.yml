@@ -1,0 +1,84 @@
+name: Partien aktualisieren
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [config.json, "pipeline/**", "site/**", ".github/workflows/update.yml"]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  actions: write
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+env:
+  STOCKFISH_URL: https://github.com/official-stockfish/Stockfish/releases/download/sf_17.1/stockfish-ubuntu-x86-64-avx2.tar
+  STOCKFISH_SHA256: 09e953222dbe80aaea5c33dab265413b295cb8376418445c877708c61e31987d
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: pip install -r requirements.txt
+
+      - name: Stockfish aus dem Cache holen
+        id: stockfish
+        uses: actions/cache@v6
+        with:
+          path: stockfish
+          key: stockfish-${{ env.STOCKFISH_SHA256 }}
+      - name: Stockfish herunterladen
+        if: steps.stockfish.outputs.cache-hit != 'true'
+        run: |
+          curl -sSfL --retry 3 -o stockfish.tar "$STOCKFISH_URL"
+          echo "$STOCKFISH_SHA256  stockfish.tar" | sha256sum -c
+          tar xf stockfish.tar
+          rm stockfish.tar
+
+      - name: Partien holen und analysieren
+        id: data
+        run: python -m pipeline.update --engine stockfish/stockfish-ubuntu-x86-64-avx2 --minutes 20
+
+      - name: Daten speichern
+        run: |
+          git add data
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Partien aktualisiert"
+            git pull --rebase
+            git push
+          fi
+
+      - name: Seite zusammenstellen
+        run: |
+          mkdir _site
+          cp -r site/. _site/
+          cp -r data _site/data
+      - uses: actions/upload-pages-artifact@v5
+      - name: Seite veröffentlichen
+        id: deploy
+        uses: actions/deploy-pages@v5
+
+      - name: Restliche Partien im nächsten Lauf analysieren
+        if: steps.data.outputs.continue == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run update.yml --ref "$GITHUB_REF_NAME"
