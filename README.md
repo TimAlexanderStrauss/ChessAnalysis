@@ -24,6 +24,7 @@ Beim ersten Mal sind viele Partien offen. Jeder Lauf rechnet dann etwa 20 Minute
 | `lichess_username` | Dasselbe für Lichess. |
 | `since` | Frühester Monat, zum Beispiel `"2024-01"`. `null` heißt alle Partien. |
 | `analyze_months` | Nur Partien der letzten n Monate bekommen eine Engine-Analyse. `null` heißt alle. |
+| `analyze_always` | Diese Bedenkzeiten werden unabhängig vom Alter und zuerst analysiert. Möglich sind `ultra`, `bullet`, `blitz`, `rapid`, `classical` und `daily` (Fernschach). |
 | `nodes_per_position` | Rechentiefe. Eine Änderung gilt nur für Partien, die noch nicht analysiert sind. |
 
 ## Was die Zahlen bedeuten

@@ -290,3 +290,31 @@ def test_one_site_failing_does_not_stop_the_other(tmp_path, monkeypatch):
     monkeypatch.setattr("sys.argv", ["update", "--config", str(config), "--data", str(tmp_path / "data")])
     update.main()
     assert len(update.Store(tmp_path / "data" / "lichess", "Me").month("2023-11")) == 1
+
+
+def test_slow_games_are_analysed_first_and_at_any_age(tmp_path, monkeypatch):
+    config = tmp_path / "config.json"
+    config.write_text('{"username": "Me", "analyze_months": 1, "analyze_always": ["daily"], "nodes_per_position": 1}')
+    now = update.datetime.now(update.timezone.utc).strftime("%Y-%m")
+    game = lambda number, kind: raw_game(url=f"https://www.chess.com/game/live/{number}", time_class=kind)
+    months = {"2020-01": [game(1, "daily"), game(2, "bullet")], now: [game(3, "bullet"), game(4, "daily")]}
+    order = []
+
+    class Engine:
+        configure = quit = lambda *_: None
+
+    def evaluate(_, moves, __):
+        return moves
+
+    def build(_, entry, *__):
+        order.append(entry["id"])
+        return {"done": True}, {"id": entry["id"]}
+
+    monkeypatch.setattr(chesscom, "new_months", lambda *_: months.items())
+    monkeypatch.setattr(chesscom, "fetch_month", lambda _, month, __: months[month])
+    monkeypatch.setattr(update.chess.engine.SimpleEngine, "popen_uci", lambda *_, **__: Engine())
+    monkeypatch.setattr(analysis, "evaluate_positions", evaluate)
+    monkeypatch.setattr(analysis, "build_analysis", build)
+    monkeypatch.setattr("sys.argv", ["update", "--workers", "1", "--config", str(config), "--data", str(tmp_path / "data")])
+    update.main()
+    assert order == ["live-4", "live-1", "live-3"]

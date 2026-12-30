@@ -91,14 +91,16 @@ def first_analysed_month(count, now):
     return f"{months // 12:04d}-{months % 12 + 1:02d}"
 
 
-def pending(games):
-    return [g for g in games if g["a"] is None and g["plies"] >= MIN_PLIES]
+def pending(games, classes=None):
+    """Games still to be analysed, optionally only those of the given time classes."""
+    return [g for g in games if g["a"] is None and g["plies"] >= MIN_PLIES
+            and (classes is None or g["class"] in classes)]
 
 
-def analyse_month(store, site, username, month, engines, nodes, deadline, base):
+def analyse_month(store, site, username, month, classes, engines, nodes, deadline, base):
     """Analyse open games of one month, newest first. Returns the number done."""
     index = store.month(month)
-    todo = sorted(pending(index), key=lambda g: -g["end"])
+    todo = sorted(pending(index, classes), key=lambda g: -g["end"])
     if not todo:
         return 0
     raws = {site.game_id(r): r for r in site.fetch_month(username, month, base) if site.is_supported(r)}
@@ -151,6 +153,7 @@ def main():
 
     deadline = time.monotonic() + args.minutes * 60
     first = first_analysed_month(config.get("analyze_months"), datetime.now(timezone.utc))
+    always = config.get("analyze_always") or []
     work, reached = [], 0
     for site, username, folder, base in accounts:
         try:
@@ -161,24 +164,26 @@ def main():
             print(f"::warning::{error}")
             continue
         reached += 1
-        work += [(month, store, site, username, base) for month in store.meta["months"] if month >= first]
+        # Slow games are few and the most instructive: they come first, whatever their age.
+        work += [(True, month, always, store, site, username, base) for month in store.meta["months"]]
+        work += [(False, month, None, store, site, username, base) for month in store.meta["months"] if month >= first]
     if not reached:
         raise SystemExit(1)
 
-    work.sort(key=lambda item: item[0], reverse=True)
+    work.sort(key=lambda item: item[:2], reverse=True)
     done = 0
     engines = []
     try:
-        if any(pending(store.month(month)) for month, store, *_ in work):
+        if any(pending(store.month(month), classes) for _, month, classes, store, *_ in work):
             for _ in range(args.workers):
                 engine = chess.engine.SimpleEngine.popen_uci(args.engine, timeout=60)
                 engines.append(engine)
                 engine.configure({"Threads": 1, "Hash": 64})
-        for month, store, site, username, base in work:
+        for _, month, classes, store, site, username, base in work:
             if time.monotonic() > deadline:
                 break
             try:
-                done += analyse_month(store, site, username, month, engines,
+                done += analyse_month(store, site, username, month, classes, engines,
                                       config["nodes_per_position"], deadline, base)
             except FetchError as error:
                 print(f"::warning::{error}")
@@ -186,7 +191,8 @@ def main():
         for engine in engines:
             engine.quit()
 
-    left = sum(len(pending(store.month(month))) for month, store, *_ in work)
+    left = len({game["id"] for _, month, classes, store, *_ in work
+                for game in pending(store.month(month), classes)})
     print(f"{done} Partien analysiert, {left} offen")
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as handle:

@@ -132,7 +132,7 @@ function drawPage(body, page) {
   }
   const cards = page.cards(list).filter(Boolean);
   if (!cards.length) {
-    body.replaceChildren(h('p.note', {}, 'Für diese Auswahl liegt noch keine Engine-Analyse vor. Sie wird auf GitHub Schritt für Schritt ergänzt, die neuesten Partien zuerst.'));
+    body.replaceChildren(h('p.note', {}, 'Für diese Auswahl liegt noch keine Engine-Analyse vor. Neue Partien werden auf GitHub Schritt für Schritt ergänzt. Bullet- und Blitz-Partien, die älter als der Analysezeitraum in config.json sind, bekommen keine.'));
     return;
   }
   body.replaceChildren(...[page.tiles?.(list), h('div.grid', {}, cards)].filter(Boolean));

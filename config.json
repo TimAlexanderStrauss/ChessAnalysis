@@ -3,5 +3,6 @@
   "lichess_username": "chesswDuke",
   "since": null,
   "analyze_months": 12,
+  "analyze_always": ["daily", "rapid", "classical"],
   "nodes_per_position": 250000
 }
