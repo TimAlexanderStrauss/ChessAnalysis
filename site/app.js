@@ -5,8 +5,11 @@ import { drawBoard, positions } from './board.js';
 const main = document.getElementById('main');
 const CLASSES = {
   bullet: ['Bullet', 'var(--s2)'], blitz: ['Blitz', 'var(--s1)'],
-  rapid: ['Rapid', 'var(--s3)'], daily: ['Täglich', 'var(--s4)'],
+  rapid: ['Rapid', 'var(--s3)'], daily: ['Fernschach', 'var(--s4)'],
+  ultra: ['UltraBullet', 'var(--s5)'], classical: ['Klassisch', 'var(--s6)'],
 };
+/** Every site has its own folder with the same layout. */
+const SITES = { chesscom: ['Chess.com', 'data'], lichess: ['Lichess', 'data/lichess'] };
 const RESULTS = { W: ['S', 'Sieg'], D: ['R', 'Remis'], L: ['N', 'Niederlage'] };
 // Move grades of the pipeline: [name, sign, plural].
 const GRADES = {
@@ -17,9 +20,9 @@ const GRADES = {
 };
 const PIECES = { P: 'Bauer', N: 'Springer', B: 'Läufer', R: 'Turm', Q: 'Dame', K: 'König' };
 const PHASES = { o: 'Eröffnung', m: 'Mittelspiel', e: 'Endspiel' };
-const filter = { timeClass: 'all', color: 'all', days: 90 };
+const filter = { site: 'all', timeClass: 'all', color: 'all', days: 90 };
 let games = [];
-let meta = null;
+let players = {}; // site -> user name
 let leave = () => {};
 
 // ---------- helpers ----------
@@ -83,7 +86,9 @@ function filters(onChange) {
     h('select', { onchange: (e) => { filter[key] = key === 'days' ? Number(e.target.value) : e.target.value; onChange(); } },
       options.map(([value, name]) => h('option', { value, selected: String(filter[key]) === String(value) }, name))));
   const present = Object.keys(CLASSES).filter((c) => games.some((g) => g.class === c));
+  const sites = Object.keys(players);
   return h('div.filters', {},
+    sites.length > 1 ? select('Plattform', 'site', [['all', 'Beide'], ...sites.map((site) => [site, SITES[site][0]])]) : null,
     select('Zeitraum', 'days', [[30, '30 Tage'], [90, '90 Tage'], [365, '12 Monate'], [0, 'Gesamt']]),
     select('Bedenkzeit', 'timeClass', [['all', 'Alle'], ...present.map((c) => [c, CLASSES[c][0]])]),
     select('Farbe', 'color', [['all', 'Beide'], ['w', 'Weiß'], ['b', 'Schwarz']]));
@@ -95,7 +100,7 @@ const now = () => Date.now() / 1000;
 
 /** Cards per page. A card function returns null when its data is missing. */
 const PAGES = {
-  '': { cards: (l) => [ratingCard(l), accuracyCard(l), findingsCard(l), phaseCard(l), stateCard(l), activityCard(l)], tiles },
+  '': { cards: (l) => [...ratingCards(l), accuracyCard(l), findingsCard(l), phaseCard(l), stateCard(l), activityCard(l)], tiles },
   eroeffnungen: { cards: (l) => [openingsCard(l, 'w'), openingsCard(l, 'b')], tiles: openingTiles },
   taktik: { cards: (l) => [tacticsCard(l), hungCard(l), qualityCard(l), pieceCard(l), numberCard(l), blunderCard(l), missedCard(l), brilliantCard(l)] },
   muster: { cards: (l) => [clockCard(l), timeCard(l), endingsCard(l), drawsCard(l),
@@ -148,7 +153,7 @@ function tiles(list) {
   const open = list.length - errors.n;
   const enough = errors.n >= 10 && errorsBefore.n >= 10;
   return h('div.tiles', {},
-    tile('Partien', num(list.length), `${current.W} S · ${current.D} R · ${current.L} N`, open ? `${num(open)} ohne Engine-Analyse` : null),
+    tile('Partien', num(list.length), `${num(current.W)} S · ${num(current.D)} R · ${num(current.L)} N`, open ? `${num(open)} ohne Engine-Analyse` : null),
     tile('Punktausbeute', percent(current.value), `Unsicherheit ± ${num(current.margin)}`,
       change(current.value, before.value, current.n >= 10 && before.n >= 10, 0)),
     tile('Genauigkeit', num(errors.acc, 1), errors.n ? `Gegner ${num(errors.oppAcc, 1)}` : 'noch keine Analyse',
@@ -170,12 +175,18 @@ function openingTiles(list) {
     tile('Verlust pro Eröffnungszug', num(opening.me.value, 1), `Gegner ${num(opening.opp.value, 1)} Prozentpunkte`));
 }
 
-function ratingCard(list) {
+/** One card per site: the two rating scales cannot be compared. */
+function ratingCards(list) {
+  const sites = Object.keys(players).filter((site) => list.some((g) => g.site === site));
+  return sites.map((site) => ratingCard(list.filter((g) => g.site === site), Object.keys(players).length > 1 ? ` auf ${SITES[site][0]}` : ''));
+}
+
+function ratingCard(list, where) {
   const data = S.ratingSeries(list);
   const series = Object.keys(CLASSES).filter((c) => data[c])
     .map((c) => ({ name: CLASSES[c][0], color: CLASSES[c][1], points: data[c] }));
   if (!series.length) return null;
-  return card('Rating', 'Letzter Wert jedes Spieltags, nur gewertete Partien.', (w) => [
+  return card(`Rating${where}`, 'Letzter Wert jedes Spieltags, nur gewertete Partien.', (w) => [
     legend(series.map((s) => [s.name, s.color])),
     lineChart(series, { width: w, label: 'Rating im Zeitverlauf', format: (v) => num(v) }),
   ], { data: [['Bedenkzeit', 'Start', 'Aktuell', 'Tiefst', 'Höchst'], series.map((s) => {
@@ -362,6 +373,7 @@ const brilliantCard = (list) => momentsCard('Deine besten Züge', 'Brillant (!!)
 
 function gameList() {
   const body = h('div');
+  const both = Object.keys(players).length > 1;
   let shown = 50;
   const draw = () => {
     const list = S.filterGames(games, filter, now()).reverse();
@@ -369,8 +381,9 @@ function gameList() {
       const link = g.a ? { href: `#/partie/${g.id}` } : { href: g.url, target: '_blank', rel: 'noopener' };
       return h('tr.link', {},
         h('td', {}, h(`span.res.${g.result}`, { title: RESULTS[g.result][1] }, RESULTS[g.result][0])),
-        h('td', {}, h('a', link, h(`span.dot.${g.color}`, { title: g.color === 'w' ? 'Du mit Weiß' : 'Du mit Schwarz' }), `${g.opp} (${g.oppRating})`)),
+        h('td', {}, h('a', link, h(`span.dot.${g.color}`, { title: g.color === 'w' ? 'Du mit Weiß' : 'Du mit Schwarz' }), `${g.opp} (${g.oppRating || '–'})`)),
         h('td.opening', {}, g.family ?? '–'),
+        both ? h('td', {}, SITES[g.site][0]) : null,
         h('td', {}, CLASSES[g.class]?.[0] ?? g.class),
         h('td.r', {}, num(Math.ceil(g.plies / 2))),
         h('td.r', {}, g.a ? num(g.a.me.acc, 1) : '–'),
@@ -379,9 +392,9 @@ function gameList() {
         h('td.num', {}, day(g.end)));
     });
     body.replaceChildren(list.length ? h('section.card.wide', {},
-      h('p.sub', {}, `${plural(list.length, 'Partie', 'Partien')}. Partien ohne Analyse öffnen sich auf Chess.com.`),
+      h('p.sub', {}, `${plural(list.length, 'Partie', 'Partien')}. Partien ohne Analyse öffnen sich auf der Plattform, auf der du gespielt hast.`),
       h('div.scroll', {}, h('table.games', {},
-        h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Gegner'), h('th', {}, 'Eröffnung'), h('th', {}, 'Bedenkzeit'),
+        h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Gegner'), h('th', {}, 'Eröffnung'), both ? h('th', {}, 'Plattform') : null, h('th', {}, 'Bedenkzeit'),
           h('th.r', {}, 'Züge'), h('th.r', {}, 'Genauigkeit'), h('th.r', {}, 'Patzer'), h('th.r', {}, 'Rating'), h('th', {}, 'Datum'))),
         h('tbody', {}, rows))),
       list.length > shown ? h('button.more', { onclick: () => { shown += 100; draw(); } }, 'Weitere Partien anzeigen') : null)
@@ -400,7 +413,7 @@ async function gameView(id, startPly) {
     return;
   }
   const hash = location.hash;
-  const detail = await getJson(`data/games/${id}.json`);
+  const detail = await getJson(`${SITES[g.site][1]}/games/${id}.json`);
   if (location.hash !== hash) return; // the reader moved on while it loaded
 
   const states = positions(detail.moves);
@@ -487,10 +500,10 @@ async function gameView(id, startPly) {
     fill.style.height = `${detail.wins[at]}%`;
     fill.style[flipped ? 'top' : 'bottom'] = '0';
     fill.style[flipped ? 'bottom' : 'top'] = 'auto';
-    const names = [[g.color === 'w' ? meta.username : g.opp, g.color === 'w' ? g.rating : g.oppRating],
-      [g.color === 'b' ? meta.username : g.opp, g.color === 'b' ? g.rating : g.oppRating]];
+    const names = [[g.color === 'w' ? players[g.site] : g.opp, g.color === 'w' ? g.rating : g.oppRating],
+      [g.color === 'b' ? players[g.site] : g.opp, g.color === 'b' ? g.rating : g.oppRating]];
     [[topName, flipped ? 0 : 1], [bottomName, flipped ? 1 : 0]].forEach(([node, color]) => {
-      node.replaceChildren(h('span', {}, h(`span.dot.${'wb'[color]}`), h('b', {}, names[color][0]), ` (${names[color][1]})`), h('span.num', {}, clock(color)));
+      node.replaceChildren(h('span', {}, h(`span.dot.${'wb'[color]}`), h('b', {}, names[color][0]), ` (${names[color][1] || '–'})`), h('span.num', {}, clock(color)));
     });
     controls[0].disabled = controls[1].disabled = at === 0;
     controls[2].disabled = controls[3].disabled = at === last;
@@ -519,14 +532,14 @@ async function gameView(id, startPly) {
     h('div.game-head', {},
       h('a', { href: '#/partien' }, 'Alle Partien'),
       h('h1', {}, `${RESULTS[g.result][1]} gegen ${g.opp}`),
-      h('p.sub', {}, [day(g.end), CLASSES[g.class]?.[0], S.reasonName(g), g.opening].filter(Boolean).join(' · '))),
+      h('p.sub', {}, [day(g.end), SITES[g.site][0], CLASSES[g.class]?.[0], S.reasonName(g), g.opening].filter(Boolean).join(' · '))),
     h('div', {},
       h('div.play', {}, topName, h('div.bar', { title: 'Gewinnchance von Weiß', style: 'grid-column:1;grid-row:2' }, fill), board, bottomName),
       graphBox, h('div.controls', {}, controls), explain),
     h('div.side', {},
       h('section.card', {}, h('h2', {}, 'Züge'), moveList),
       summary,
-      h('div.links', {}, lichess, h('a', { href: g.url, target: '_blank', rel: 'noopener' }, 'Partie auf Chess.com')))));
+      h('div.links', {}, lichess, h('a', { href: g.url, target: '_blank', rel: 'noopener' }, `Partie auf ${SITES[g.site][0]}`)))));
   drawGraph();
   show(at);
 
@@ -565,20 +578,36 @@ const fail = (error) => {
   main.replaceChildren(h('p.note', {}, 'Die Daten konnten nicht geladen werden. Lade die Seite neu oder prüfe den letzten Lauf unter „Actions“ im GitHub-Repository.'));
 };
 
-async function start() {
+/** Games of one site, or none if it is not set up. */
+async function loadSite(site) {
+  const [, folder] = SITES[site];
+  let meta;
   try {
-    meta = await getJson('data/meta.json');
+    meta = await getJson(`${folder}/meta.json`);
   } catch {
+    return [];
+  }
+  const months = await Promise.all(meta.months.map((month) => getJson(`${folder}/index/${month}.json`)));
+  const list = months.flat();
+  if (list.length) players[site] = meta.username;
+  for (const g of list) {
+    g.site = site;
+    if (g.family === 'Undefined') g.family = null; // Chess.com's name for "no opening"
+  }
+  return list;
+}
+
+async function start() {
+  const loaded = await Promise.all(Object.keys(SITES).map(loadSite));
+  // Keep a fixed order of the sites, whichever answered first.
+  players = Object.fromEntries(Object.keys(SITES).filter((site) => players[site]).map((site) => [site, players[site]]));
+  games = loaded.flat().sort((a, b) => a.end - b.end);
+  if (!games.length) {
     main.replaceChildren(h('p.note', {}, 'Noch keine Daten vorhanden. Sobald der Workflow „Partien aktualisieren“ auf GitHub zum ersten Mal durchgelaufen ist, erscheinen hier deine Partien.'));
     return;
   }
-  games = (await Promise.all(meta.months.map((month) => getJson(`data/index/${month}.json`)))).flat();
-  if (!games.length) {
-    main.replaceChildren(h('p.note', {}, `Für ${meta.username} wurden keine Standardpartien gefunden.`));
-    return;
-  }
   if (!S.filterGames(games, filter, now()).length) filter.days = 0;
-  document.getElementById('who').textContent = `${meta.username} · letzte Partie ${day(games.at(-1).end)}`;
+  document.getElementById('who').textContent = `${[...new Set(Object.values(players))].join(' und ')} · letzte Partie ${day(games.at(-1).end)}`;
   addEventListener('hashchange', () => route().catch(fail));
   await route();
 }

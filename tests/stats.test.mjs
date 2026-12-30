@@ -24,6 +24,12 @@ test('previous period does not overlap the current one', () => {
   assert.deepEqual(S.previousPeriod(list, filter, now).map((g) => g.end / S.DAY), [65]);
 });
 
+test('games can be filtered by site', () => {
+  const list = [game({ site: 'chesscom' }), game({ site: 'lichess' })];
+  const filter = { site: 'lichess', timeClass: 'all', color: 'all', days: 0 };
+  assert.deepEqual(S.filterGames(list, filter, 0).map((g) => g.site), ['lichess']);
+});
+
 test('rating keeps the last value of a day', () => {
   const list = [game({ rating: 900 }), game({ rating: 910, end: 1_700_000_060 }), game({ rated: false, rating: 1 })];
   assert.deepEqual(S.ratingSeries(list).blitz.map((p) => p.y), [910]);
@@ -39,10 +45,10 @@ test('results are grouped by rating gap and empty groups are dropped', () => {
     [['über 100 schwächer', 1, 100], ['etwa gleich stark', 1, 0], ['26–100 stärker', 1, 100]]);
 });
 
-test('abandoned games are reported as a finding', () => {
-  const list = Array.from({ length: 12 }, () => game({ result: 'L', reason: 'abandoned' }));
-  assert.match(S.findings(list)[0].text, /^100 % deiner Niederlagen, weil du die Partie verlassen oder die Verbindung verloren hast\.$/);
-  assert.deepEqual(S.findings(list.slice(0, 5)), []);
+test('only losses from positions that were not lost count as avoidable', () => {
+  const lost = (reason, final) => game({ result: 'L', reason, a: { me: { acc: 80 }, final } });
+  const list = [lost('timeout', 90), lost('abandoned', 50), lost('abandoned', 10), lost('resigned', 60), game({ result: 'L', reason: 'timeout' })];
+  assert.deepEqual(S.avoidable(list), { lost: 4, clock: 1, left: 1, share: 50 });
 });
 
 test('grade order matches the pipeline', () => {

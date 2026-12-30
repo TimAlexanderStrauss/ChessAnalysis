@@ -13,7 +13,8 @@ from pathlib import Path
 
 import chess.engine
 
-from . import analysis, chesscom
+from . import analysis, chesscom, lichess
+from .web import FetchError
 
 ROOT = Path(__file__).resolve().parent.parent
 MIN_PLIES = 4  # shorter games were aborted; there is nothing to analyse
@@ -32,7 +33,7 @@ def write_json(path, value):
 
 
 class Store:
-    """data/meta.json, data/index/<month>.json and data/games/<id>.json."""
+    """meta.json, index/<month>.json and games/<id>.json of one player on one site."""
 
     def __init__(self, root, username):
         self.root = root
@@ -41,7 +42,7 @@ class Store:
             self.meta["username"].lower() != username.lower() or self.meta["schema"] != SCHEMA
         )
         if changed:
-            print("Anderer Benutzername oder altes Datenformat: Daten werden neu aufgebaut.")
+            print(f"{username}: Anderer Benutzername oder altes Datenformat: Daten werden neu aufgebaut.")
             shutil.rmtree(root / "index", ignore_errors=True)
             shutil.rmtree(root / "games", ignore_errors=True)
             self.meta = {}
@@ -62,22 +63,18 @@ class Store:
         write_json(self.root / "meta.json", self.meta)
 
 
-def sync(store, username, since, base):
+def sync(store, site, username, since, base):
     """Add games that are not in the index yet. Returns the number added."""
-    months = [m for m in chesscom.list_months(username, base) if not since or m >= since]
-    known = store.meta["months"]
-    # Finished months never change, so only the latest known one is read again.
-    wanted = [m for m in months if m not in known or m >= known[-1]]
     added = 0
-    for month in wanted:
+    for month, raws in site.new_months(username, since, store.meta["months"][:], base):
         games = store.month(month)
         ids = {game["id"] for game in games}
         fresh = []
-        for raw in chesscom.fetch_month(username, month, base):
-            if not chesscom.is_supported(raw) or chesscom.game_id(raw) in ids:
+        for raw in raws:
+            if not site.is_supported(raw) or site.game_id(raw) in ids:
                 continue
             try:
-                fresh.append(chesscom.summarize(raw, username))
+                fresh.append(site.summarize(raw, username))
             except ValueError as error:
                 print(f"Übersprungen: {error}")
         if fresh:
@@ -98,21 +95,20 @@ def pending(games):
     return [g for g in games if g["a"] is None and g["plies"] >= MIN_PLIES]
 
 
-def analyse_month(store, username, month, engines, nodes, deadline, base):
+def analyse_month(store, site, username, month, engines, nodes, deadline, base):
     """Analyse open games of one month, newest first. Returns the number done."""
     index = store.month(month)
     todo = sorted(pending(index), key=lambda g: -g["end"])
     if not todo:
         return 0
-    raws = {chesscom.game_id(r): r for r in chesscom.fetch_month(username, month, base)
-            if chesscom.is_supported(r)}
+    raws = {site.game_id(r): r for r in site.fetch_month(username, month, base) if site.is_supported(r)}
 
     def work(entry):
         if time.monotonic() > deadline:
             return entry, None
         engine = engines.pop()
         try:
-            pgn = chesscom.read_pgn(raws[entry["id"]])
+            pgn = site.read_pgn(raws[entry["id"]])
             output = analysis.evaluate_positions(engine, list(pgn.mainline_moves()), nodes)
             return entry, analysis.build_analysis(pgn, entry, *output)
         finally:
@@ -138,40 +134,59 @@ def main():
     parser.add_argument("--workers", type=int, default=os.cpu_count() or 1)
     parser.add_argument("--config", type=Path, default=ROOT / "config.json")
     parser.add_argument("--data", type=Path, default=ROOT / "data")
-    parser.add_argument("--api", default=chesscom.API_BASE)
+    parser.add_argument("--chesscom-api", default=chesscom.API_BASE)
+    parser.add_argument("--lichess-api", default=lichess.API_BASE)
     args = parser.parse_args()
 
     config = read_json(args.config)
-    username = config["username"].strip()
-    if not username:
-        print("::error::In config.json ist kein Chess.com-Benutzername eingetragen.")
+    # Chess.com data stays at the top level, Lichess has its own folder of the same layout.
+    accounts = [
+        (chesscom, (config.get("username") or "").strip(), args.data, args.chesscom_api),
+        (lichess, (config.get("lichess_username") or "").strip(), args.data / "lichess", args.lichess_api),
+    ]
+    accounts = [account for account in accounts if account[1]]
+    if not accounts:
+        print("::error::In config.json ist kein Benutzername eingetragen.")
         raise SystemExit(1)
 
     deadline = time.monotonic() + args.minutes * 60
-    store = Store(args.data, username)
-    added = sync(store, username, config.get("since"), args.api)
-    print(f"{added} neue Partien")
-
     first = first_analysed_month(config.get("analyze_months"), datetime.now(timezone.utc))
-    months = [m for m in reversed(store.meta["months"]) if m >= first]
+    work, reached = [], 0
+    for site, username, folder, base in accounts:
+        try:
+            store = Store(folder, username)
+            print(f"{username}: {sync(store, site, username, config.get('since'), base)} neue Partien")
+        except FetchError as error:
+            # One site being down must not stop the other.
+            print(f"::warning::{error}")
+            continue
+        reached += 1
+        work += [(month, store, site, username, base) for month in store.meta["months"] if month >= first]
+    if not reached:
+        raise SystemExit(1)
+
+    work.sort(key=lambda item: item[0], reverse=True)
     done = 0
     engines = []
     try:
-        if any(pending(store.month(month)) for month in months):
+        if any(pending(store.month(month)) for month, store, *_ in work):
             for _ in range(args.workers):
                 engine = chess.engine.SimpleEngine.popen_uci(args.engine, timeout=60)
                 engines.append(engine)
                 engine.configure({"Threads": 1, "Hash": 64})
-        for month in months:
+        for month, store, site, username, base in work:
             if time.monotonic() > deadline:
                 break
-            done += analyse_month(store, username, month, engines,
-                                  config["nodes_per_position"], deadline, args.api)
+            try:
+                done += analyse_month(store, site, username, month, engines,
+                                      config["nodes_per_position"], deadline, base)
+            except FetchError as error:
+                print(f"::warning::{error}")
     finally:
         for engine in engines:
             engine.quit()
 
-    left = sum(len(pending(store.month(month))) for month in months)
+    left = sum(len(pending(store.month(month))) for month, store, *_ in work)
     print(f"{done} Partien analysiert, {left} offen")
     if output := os.environ.get("GITHUB_OUTPUT"):
         with open(output, "a", encoding="utf-8") as handle:

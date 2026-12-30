@@ -28,6 +28,7 @@ const text = (x, y, value, attributes = {}) => {
 };
 
 function ticks(low, high, count = 4) {
+  if (low === high) { low -= 1; high += 1; } // a single value still needs a scale
   const raw = (high - low) / count || 1;
   const power = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw);
@@ -89,7 +90,7 @@ export function lineChart(series, { width, label, format, dots = false }) {
   }
   // End labels only where they do not collide; legend and tooltip carry the rest.
   for (const end of ends) {
-    if (ends.every((other) => other === end || Math.abs(other.y - end.y) > 14 || Math.abs(other.x - end.x) > 60)) {
+    if (end.x > width - box.right - 60 && ends.every((other) => other === end || Math.abs(other.y - end.y) > 14 || Math.abs(other.x - end.x) > 60)) {
       root.append(text(end.x + 9, end.y + 4, end.value, { class: 'strong' }));
     }
   }

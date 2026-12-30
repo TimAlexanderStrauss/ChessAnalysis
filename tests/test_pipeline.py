@@ -2,7 +2,7 @@ import chess
 import chess.pgn
 import pytest
 
-from pipeline import analysis, chesscom, motifs, update
+from pipeline import analysis, chesscom, lichess, motifs, update
 
 PGN = """[Event "Live Chess"]
 [ECO "C20"]
@@ -201,15 +201,15 @@ def test_sync_is_incremental(tmp_path, monkeypatch):
     monkeypatch.setattr(chesscom, "list_months", lambda *_: sorted(months))
     monkeypatch.setattr(chesscom, "fetch_month", lambda _, month, __: calls.append(month) or months[month])
 
-    assert update.sync(update.Store(tmp_path, "Me"), "Me", None, "") == 1
+    assert update.sync(update.Store(tmp_path, "Me"), chesscom, "Me", None, "") == 1
     calls.clear()
     months["2026-02"].append(raw_game(url="https://www.chess.com/game/live/44"))
     store = update.Store(tmp_path, "Me")
-    assert update.sync(store, "Me", None, "") == 1
+    assert update.sync(store, chesscom, "Me", None, "") == 1
     assert store.meta["months"] == ["2026-01", "2026-02"]
 
     calls.clear()
-    assert update.sync(update.Store(tmp_path, "Me"), "Me", None, "") == 0
+    assert update.sync(update.Store(tmp_path, "Me"), chesscom, "Me", None, "") == 0
     assert calls == ["2026-02"]
 
 
@@ -219,3 +219,74 @@ def test_new_username_discards_old_data(tmp_path):
     store.save_meta()
     assert update.Store(tmp_path, "ME").month("2026-01")
     assert update.Store(tmp_path, "Someone").month("2026-01") == []
+
+
+def lichess_game(**changes):
+    return {
+        "id": "abcd1234", "rated": True, "variant": "standard", "speed": "bullet", "status": "outoftime",
+        "createdAt": 1700000000000, "lastMoveAt": 1700000100000, "winner": "black",
+        "players": {
+            "white": {"user": {"name": "Other"}, "rating": 1500, "ratingDiff": -5},
+            "black": {"user": {"name": "Me"}, "rating": 1490, "ratingDiff": 6},
+        },
+        "opening": {"eco": "B10", "name": "Caro-Kann Defense: Two Knights Attack", "ply": 3},
+        "moves": "e4 c6 Nc3 d5", "clocks": [6003, 6003, 5900, 5850],
+        "clock": {"initial": 60, "increment": 0, "totalTime": 60}, **changes,
+    }
+
+
+def test_lichess_summary():
+    entry = lichess.summarize(lichess_game(), "me")
+    assert entry.keys() == chesscom.summarize(raw_game(), "me").keys()
+    assert (entry["result"], entry["reason"], entry["color"]) == ("W", "timeout", "b")
+    assert (entry["rating"], entry["oppRating"], entry["tc"]) == (1496, 1495, "60")
+    assert entry["family"] == "Caro Kann Defense"
+    assert [node.clock() for node in lichess.read_pgn(lichess_game()).mainline()][-1] == 58.5
+
+
+@pytest.mark.parametrize("name, family", [
+    ("Queen's Pawn Game: London System", "Queens Pawn Opening"),
+    ("Van't Kruijs Opening", "Van t Kruijs Opening"),
+    ("Gr\u00fcnfeld Defense: Exchange Variation", "Grunfeld Defense"),
+    ("King's Indian Attack", "Kings Indian Attack"),
+])
+def test_lichess_openings_are_spelled_like_chesscom(name, family):
+    assert lichess.summarize(lichess_game(opening={"eco": "A00", "name": name}), "Me")["family"] == family
+
+
+def test_lichess_only_finished_standard_games_between_people():
+    assert lichess.is_supported(lichess_game())
+    assert not lichess.is_supported(lichess_game(variant="chess960"))
+    assert not lichess.is_supported(lichess_game(status="aborted"))
+    assert not lichess.is_supported(lichess_game(players={"white": {"aiLevel": 3}, "black": {}}))
+
+
+def test_lichess_draws():
+    shuffle = "Nf3 Nf6 Ng1 Ng8 Nf3 Nf6 Ng1 Ng8"
+    draw = lichess_game(status="draw", winner=None, moves=shuffle)
+    assert lichess.summarize(draw, "Me")["reason"] == "repetition"
+    assert lichess.summarize({**draw, "moves": "e4 e5"}, "Me")["reason"] == "agreed"
+    assert lichess.summarize({**draw, "status": "outoftime"}, "Me")["reason"] == "timevsinsufficient"
+
+
+def test_lichess_asks_only_for_recent_games(monkeypatch):
+    asked = []
+    monkeypatch.setattr(lichess, "request_games", lambda *_, **limits: asked.append(limits) or [lichess_game()])
+    assert [month for month, _ in lichess.new_months("Me", None, [])] == ["2023-11"]
+    list(lichess.new_months("Me", None, ["2023-01", "2023-11"]))
+    assert asked == [{}, {"since": lichess.month_start("2023-09")}]
+
+
+def test_one_site_failing_does_not_stop_the_other(tmp_path, monkeypatch):
+    config = tmp_path / "config.json"
+    config.write_text('{"username": "Me", "lichess_username": "Me", "analyze_months": 1, "nodes_per_position": 1}')
+
+    def down(*_):
+        raise update.FetchError("down")
+        yield
+
+    monkeypatch.setattr(chesscom, "new_months", down)
+    monkeypatch.setattr(lichess, "new_months", lambda *_: [("2023-11", [lichess_game()])])
+    monkeypatch.setattr("sys.argv", ["update", "--config", str(config), "--data", str(tmp_path / "data")])
+    update.main()
+    assert len(update.Store(tmp_path / "data" / "lichess", "Me").month("2023-11")) == 1

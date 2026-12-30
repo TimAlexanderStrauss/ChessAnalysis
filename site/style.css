@@ -7,7 +7,7 @@
   --ink-2: #586673;
   --line: #dbe1e6;
   --accent: #1b64be;
-  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --s6: #008a17;
   --neutral: #b4bdc6;
   --win: #257de0; --draw: #c3cad1; --loss: #ec4647;
   --inaccuracy: #fbb315; --mistake: #f18a59; --blunder: #dc3c3d; --brilliant: #00a888; --great: #1b64be;
@@ -26,7 +26,7 @@
     --ink-2: #9dabb7;
     --line: #2e3842;
     --accent: #6aabf1;
-    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --s6: #0aac23;
     --neutral: #64717d;
     --win: #338ced; --draw: #55616c; --loss: #eb6263;
     --sq-light: #b9c6d2; --sq-dark: #66809a;
@@ -64,7 +64,7 @@ main { max-width: 76rem; margin: 0 auto; padding: 1.5rem; }
 .tile b { display: block; font-size: 1.75rem; line-height: 1.3; font-weight: 620; letter-spacing: -.01em; }
 .tile .sub { display: block; font-size: .8rem; line-height: 1.4; }
 
-.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 1.25rem; }
+.grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-flow: dense; gap: 1.25rem; }
 .card { grid-column: span 6; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.15rem 1.25rem 1.25rem; min-width: 0; }
 .card.wide { grid-column: 1 / -1; }
 .card > .sub { margin: .15rem 0 .9rem; max-width: 44rem; }

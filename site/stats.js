@@ -20,8 +20,9 @@ export function score(games) {
   return { n, value: 100 * p, margin: 100 * margin, ...count };
 }
 
-export function filterGames(games, { timeClass, color, days }, now) {
+export function filterGames(games, { site = 'all', timeClass, color, days }, now) {
   return games.filter((g) =>
+    (site === 'all' || g.site === site) &&
     (timeClass === 'all' || g.class === timeClass) &&
     (color === 'all' || g.color === color) &&
     (!days || g.end > now - days * DAY));
@@ -138,6 +139,7 @@ export const byDaytime = (games) => resultsBy(games, HOURS, (g) => HOURS[Math.fl
 
 const GAPS = ['über 100 schwächer', '26–100 schwächer', 'etwa gleich stark', '26–100 stärker', 'über 100 stärker'];
 export const byOpponent = (games) => resultsBy(games, GAPS, (g) => {
+  if (!g.oppRating || !g.rating) return null; // anonymous opponent
   const gap = g.oppRating - g.rating;
   if (gap < -100) return GAPS[0];
   if (gap < -25) return GAPS[1];
@@ -208,17 +210,13 @@ export function endings(games) {
   })).filter((row) => row.W + row.L);
 }
 
-/** Losses for reasons other than the position: how many, and how the player stood at the end. */
-export function avoidable(games, reason) {
-  const lost = games.filter((g) => g.result === 'L');
-  const list = lost.filter((g) => g.reason === reason);
-  const known = analysed(list);
-  return {
-    n: list.length,
-    share: ratio(list.length, lost.length),
-    known: known.length,
-    fine: known.filter((g) => g.a.final >= 50).length,
-  };
+/** Analysed losses by clock or by leaving although the final position was at least equal. */
+export function avoidable(games) {
+  const lost = analysed(games).filter((g) => g.result === 'L');
+  const fine = lost.filter((g) => g.a.final >= 50);
+  const count = (reason) => fine.filter((g) => g.reason === reason).length;
+  const [clock, left] = [count('timeout'), count('abandoned')];
+  return { lost: lost.length, clock, left, share: ratio(clock + left, lost.length) };
 }
 
 export function draws(games) {
@@ -281,16 +279,12 @@ export function findings(games) {
   const result = [];
   const names = { o: 'Eröffnung', m: 'Mittelspiel', e: 'Endspiel' };
 
-  for (const [reason, title, verb] of [
-    ['abandoned', 'Du verlässt viele Partien', 'weil du die Partie verlassen oder die Verbindung verloren hast'],
-    ['timeout', 'Viele Niederlagen durch die Uhr', 'weil deine Zeit abgelaufen ist'],
-  ]) {
-    const loss = avoidable(games, reason);
-    if (loss.n >= 10 && loss.share >= 20) {
-      const stood = loss.known >= 10
-        ? ` In ${fmt(ratio(loss.fine, loss.known))} % dieser Partien standest du am Ende mindestens gleich gut.` : '';
-      result.push({ title, text: `${fmt(loss.share)} % deiner Niederlagen, ${verb}.${stood}` });
-    }
+  const gift = avoidable(games);
+  if (gift.lost >= 20 && gift.share >= 15) {
+    result.push({
+      title: 'Du verlierst Partien, die nicht verloren sind',
+      text: `In ${gift.clock + gift.left} von ${gift.lost} Niederlagen (${fmt(gift.share)} %) standest du am Ende mindestens gleich gut: ${gift.clock}-mal lief deine Zeit ab, ${gift.left}-mal hast du die Partie verlassen oder die Verbindung verloren.`,
+    });
   }
 
   const gaps = lossByPhase(games)
@@ -323,13 +317,14 @@ export function findings(games) {
     });
   }
 
+  // Among dozens of openings one always looks bad by chance, hence the wider margin.
   const weak = openings(games)
-    .filter((o) => o.n >= 15 && o.value + o.margin < 50)
+    .filter((o) => o.n >= 15 && o.value + 1.5 * o.margin < 50)
     .sort((a, b) => a.value - b.value)[0];
   if (weak) {
     result.push({
       title: `Schwache Eröffnung: ${weak.name}`,
-      text: `Mit ${weak.color === 'w' ? 'Weiß' : 'Schwarz'} holst du ${fmt(weak.value)} % aus ${weak.n} Partien. Das ist mehr als Zufall.`,
+      text: `Mit ${weak.color === 'w' ? 'Weiß' : 'Schwarz'} holst du ${fmt(weak.value)} % aus ${weak.n} Partien. Das ist kaum noch Zufall.`,
     });
   }
 

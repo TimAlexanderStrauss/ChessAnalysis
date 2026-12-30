@@ -1,10 +1,10 @@
 # ChessAnalysis
 
-Holt automatisch deine Chess.com-Partien, analysiert sie mit Stockfish und zeigt Auswertungen und Statistiken auf einer eigenen Webseite. Kostenlos, ohne Chess.com-Login und ohne manuellen Export.
+Holt automatisch deine Partien von Chess.com und Lichess, analysiert sie mit Stockfish und zeigt Auswertungen und Statistiken auf einer eigenen Webseite. Kostenlos, ohne Login und ohne manuellen Export.
 
 ## So funktioniert es
 
-1. Ein GitHub-Workflow fragt alle drei Stunden die öffentliche Chess.com-API nach neuen Partien.
+1. Ein GitHub-Workflow fragt alle drei Stunden die öffentlichen Schnittstellen von Chess.com und Lichess nach neuen Partien.
 2. Stockfish 17.1 bewertet jede Stellung der noch nicht analysierten Partien.
 3. Die Ergebnisse landen als JSON in `data/`, die Webseite wird neu veröffentlicht.
 
@@ -14,13 +14,14 @@ Beim ersten Mal sind viele Partien offen. Jeder Lauf rechnet dann etwa 20 Minute
 
 1. Das Repository muss öffentlich sein, damit GitHub Pages kostenlos ist.
 2. **Settings → Pages → Source** auf **GitHub Actions** stellen.
-3. In `config.json` den Benutzernamen eintragen. Jede Änderung auf `main` startet den Workflow. Von Hand geht es unter **Actions → Partien aktualisieren → Run workflow**.
+3. In `config.json` die Benutzernamen eintragen. Jede Änderung auf `main` startet den Workflow. Von Hand geht es unter **Actions → Partien aktualisieren → Run workflow**.
 
 ## Einstellungen in `config.json`
 
 | Feld | Bedeutung |
 | --- | --- |
-| `username` | Chess.com-Benutzername. Ein anderer Name löscht die bisherigen Daten und baut sie neu auf. |
+| `username` | Chess.com-Benutzername, leer lassen zum Abschalten. Ein anderer Name löscht die bisherigen Daten dieser Plattform und baut sie neu auf. |
+| `lichess_username` | Dasselbe für Lichess. |
 | `since` | Frühester Monat, zum Beispiel `"2024-01"`. `null` heißt alle Partien. |
 | `analyze_months` | Nur Partien der letzten n Monate bekommen eine Engine-Analyse. `null` heißt alle. |
 | `nodes_per_position` | Rechentiefe. Eine Änderung gilt nur für Partien, die noch nicht analysiert sind. |
@@ -35,7 +36,9 @@ Beim ersten Mal sind viele Partien offen. Jeder Lauf rechnet dann etwa 20 Minute
 - **Gegner** ist der Vergleichswert aus deinen eigenen Partien, also Spieler deiner Stärke.
 - **±** ist die statistische Unsicherheit (95 %). Bei 20 Partien liegt sie bei rund 20 Prozentpunkten.
 
-Varianten wie Chess960 und Partien, die Chess.com ohne Ergebnis abgebrochen hat, werden nicht erfasst.
+Varianten wie Chess960 und Partien, die ohne Ergebnis abgebrochen wurden, sowie Partien gegen Computer auf Lichess werden nicht erfasst.
+
+Ratings von Chess.com und Lichess sind verschiedene Skalen und werden deshalb getrennt gezeigt. Alle anderen Auswertungen lassen sich zusammen oder je Plattform ansehen.
 
 ## Lokal ausführen
 
@@ -62,4 +65,4 @@ PYTHON=python node --test tests/stats.test.mjs
 - Eröffnungsbuch (`pipeline/book.txt`): erzeugt aus [lichess-org/chess-openings](https://github.com/lichess-org/chess-openings) (CC0)
 - [Stockfish](https://github.com/official-stockfish/Stockfish) und [python-chess](https://github.com/niklasf/python-chess) (GPL-3.0) werden beim Ausführen geladen
 
-Kein Angebot von Chess.com und nicht mit Chess.com verbunden.
+Kein Angebot von Chess.com oder Lichess und mit keinem von beiden verbunden.

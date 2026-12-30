@@ -2,52 +2,36 @@
 import io
 import json
 import re
-import time
-import urllib.error
-import urllib.request
 from urllib.parse import quote
 
 import chess.pgn
 
+from .web import fetch
+
 API_BASE = "https://api.chess.com/pub"
-USER_AGENT = "schach-analyse/1.0 (GitHub Actions)"
 
 DRAW_CODES = {
     "agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient",
 }
 
 
-class ChessComError(RuntimeError):
-    pass
-
-
-def fetch_json(url, attempts=4, pause=5.0):
-    """GET a JSON document. Requests are made one at a time, as the API asks."""
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    for attempt in range(1, attempts + 1):
-        try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                return json.load(response)
-        except urllib.error.HTTPError as error:
-            if error.code in (404, 410):
-                raise ChessComError(f"Nicht gefunden: {url}") from error
-            if error.code != 429 and error.code < 500 or attempt == attempts:
-                raise ChessComError(f"HTTP {error.code} für {url}") from error
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as error:
-            if attempt == attempts:
-                raise ChessComError(f"Keine Verbindung zu {url}: {error}") from error
-        time.sleep(pause * attempt)
-
-
 def list_months(username, base=API_BASE):
     """Months with games as 'YYYY-MM', oldest first."""
-    data = fetch_json(f"{base}/player/{quote(username.lower())}/games/archives")
+    data = json.loads(fetch(f"{base}/player/{quote(username.lower())}/games/archives"))
     return sorted("-".join(url.rstrip("/").split("/")[-2:]) for url in data["archives"])
 
 
 def fetch_month(username, month, base=API_BASE):
     year, number = month.split("-")
-    return fetch_json(f"{base}/player/{quote(username.lower())}/games/{year}/{number}")["games"]
+    return json.loads(fetch(f"{base}/player/{quote(username.lower())}/games/{year}/{number}"))["games"]
+
+
+def new_months(username, since, known, base=API_BASE):
+    """Yield (month, games) for every month that may hold new games."""
+    for month in list_months(username, base):
+        # Finished months never change, so only the latest known one is read again.
+        if (not since or month >= since) and (month not in known or month >= known[-1]):
+            yield month, fetch_month(username, month, base)
 
 
 def is_supported(raw):
