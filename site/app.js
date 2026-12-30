@@ -1,6 +1,7 @@
 import * as S from './stats.js';
 import { barChart, evalChart, hideTip, lineChart } from './charts.js';
 import { drawBoard, positions } from './board.js';
+import { loaders } from './fresh.js';
 
 const main = document.getElementById('main');
 const CLASSES = {
@@ -91,7 +92,76 @@ function filters(onChange) {
     sites.length > 1 ? select('Plattform', 'site', [['all', 'Beide'], ...sites.map((site) => [site, SITES[site][0]])]) : null,
     select('Zeitraum', 'days', [[30, '30 Tage'], [90, '90 Tage'], [365, '12 Monate'], [0, 'Gesamt']]),
     select('Bedenkzeit', 'timeClass', [['all', 'Alle'], ...present.map((c) => [c, CLASSES[c][0]])]),
-    select('Farbe', 'color', [['all', 'Beide'], ['w', 'Weiß'], ['b', 'Schwarz']]));
+    select('Farbe', 'color', [['all', 'Beide'], ['w', 'Weiß'], ['b', 'Schwarz']]),
+    refresher());
+}
+
+// ---------- new games without waiting for GitHub ----------
+
+const STORE = 'neue-partien';
+let refresh = { busy: false, text: '', analyse: false };
+
+/** Page of the workflow in the repository that serves this site, or null elsewhere. */
+const workflowUrl = () => {
+  const owner = location.hostname.match(/^(.+)\.github\.io$/)?.[1];
+  return owner ? `https://github.com/${owner}/${location.pathname.split('/')[1]}/actions/workflows/update.yml` : null;
+};
+
+function refresher() {
+  const url = workflowUrl();
+  return h('div.refresh', {},
+    h('button.more', { onclick: loadNew, disabled: refresh.busy }, refresh.busy ? 'Lade …' : 'Neue Partien laden'),
+    h('span.sub', { role: 'status' }, refresh.text,
+      refresh.analyse && url ? [' ', h('a', { href: url, target: '_blank', rel: 'noopener' }, 'Analyse sofort starten')] : null));
+}
+
+/** Games loaded by the button stay in this browser until the published data contains them. */
+function addStored() {
+  let stored = [];
+  try {
+    stored = JSON.parse(localStorage.getItem(STORE)) ?? [];
+  } catch { /* storage is blocked or damaged: start without it */ }
+  return addGames(stored.filter((g) => players[g.site]));
+}
+
+function addGames(list) {
+  const known = new Set(games.map((g) => g.id));
+  const fresh = list.filter((g) => !known.has(g.id));
+  games = [...games, ...fresh].sort((a, b) => a.end - b.end);
+  try {
+    localStorage.setItem(STORE, JSON.stringify(games.filter((g) => g.local)));
+  } catch { /* they are then loaded again next time */ }
+  showPlayers();
+  return fresh.length;
+}
+
+async function loadNew() {
+  refresh = { busy: true, text: '', analyse: false };
+  redraw();
+  const sites = Object.keys(players);
+  const results = await Promise.allSettled(sites.map((site) =>
+    loaders[site](players[site], games.findLast((g) => g.site === site).end)));
+  const failed = sites.filter((_, i) => results[i].status === 'rejected');
+  results.filter((r) => r.status === 'rejected').forEach((r) => console.error(r.reason));
+  const list = results.flatMap((r, i) => (r.value ?? []).map((g) => ({ ...g, site: sites[i], local: true })));
+  const added = addGames(list);
+  const waiting = games.filter((g) => g.local).length;
+  const text = [
+    added ? `${plural(added, 'neue Partie', 'neue Partien')} geladen.` : failed.length ? '' : 'Keine neuen Partien.',
+    waiting ? `${plural(waiting, 'Partie wartet', 'Partien warten')} auf die Analyse, sie läuft stündlich.` : '',
+    failed.length ? `${failed.map((site) => SITES[site][0]).join(' und ')} antwortet gerade nicht. Versuch es später noch einmal.` : '',
+  ].filter(Boolean).join(' ');
+  refresh = { busy: false, text, analyse: waiting > 0 };
+  redraw();
+}
+
+/** Draw the current page again, unless the reader opened a single game meanwhile. */
+function redraw() {
+  if (document.querySelector('.refresh')) route(true).catch(fail);
+}
+
+function showPlayers() {
+  document.getElementById('who').textContent = `${[...new Set(Object.values(players))].join(' und ')} · letzte Partie ${day(games.at(-1).end)}`;
 }
 
 const now = () => Date.now() / 1000;
@@ -559,7 +629,7 @@ async function gameView(id, startPly) {
 
 // ---------- routing ----------
 
-async function route() {
+async function route(stay = false) {
   leave();
   leave = () => {};
   hideTip();
@@ -569,7 +639,7 @@ async function route() {
     const active = target === (page === 'partie' ? 'partien' : page);
     if (active) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-  scrollTo(0, 0);
+  if (!stay) scrollTo(0, 0);
   if (page === 'partien') gameList();
   else if (page === 'partie') await gameView(id, ply === undefined ? undefined : Number(ply));
   else statistics(page in PAGES ? page : '');
@@ -608,8 +678,8 @@ async function start() {
     main.replaceChildren(h('p.note', {}, 'Noch keine Daten vorhanden. Sobald der Workflow „Partien aktualisieren“ auf GitHub zum ersten Mal durchgelaufen ist, erscheinen hier deine Partien.'));
     return;
   }
+  addStored();
   if (!S.filterGames(games, filter, now()).length) filter.days = 0;
-  document.getElementById('who').textContent = `${[...new Set(Object.values(players))].join(' und ')} · letzte Partie ${day(games.at(-1).end)}`;
   addEventListener('hashchange', () => route().catch(fail));
   await route();
 }

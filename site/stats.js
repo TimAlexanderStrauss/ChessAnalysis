@@ -197,7 +197,7 @@ const REASONS = {
   checkmated: 'Matt', resigned: 'Aufgabe', timeout: 'Zeit', abandoned: 'Verlassen',
 };
 const DRAWS = {
-  agreed: 'Remis vereinbart', repetition: 'Stellungswiederholung', stalemate: 'Patt',
+  agreed: 'Remis vereinbart', draw: 'Remis', repetition: 'Stellungswiederholung', stalemate: 'Patt',
   insufficient: 'Zu wenig Material', '50move': '50-Züge-Regel', timevsinsufficient: 'Zeit gegen zu wenig Material',
 };
 export const reasonName = (g) => REASONS[g.reason] ?? DRAWS[g.reason] ?? 'Sonstiges';

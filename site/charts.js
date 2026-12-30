@@ -28,7 +28,7 @@ const text = (x, y, value, attributes = {}) => {
 };
 
 function ticks(low, high, count = 4) {
-  if (low === high) { low -= 1; high += 1; } // a single value still needs a scale
+  if (low === high) { low -= 10; high += 10; } // a single value still needs a scale
   const raw = (high - low) / count || 1;
   const power = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= raw);

@@ -98,6 +98,11 @@ tbody tr.link:hover { background: var(--raised); }
 @media (prefers-color-scheme: dark) { .res.W { background: #1b64be; } }
 .dot { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%; border: 1px solid var(--ink-2); vertical-align: -1px; margin-right: .4rem; }
 .dot.w { background: #fff; } .dot.b { background: #20282f; }
+.refresh { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; align-self: end; margin-left: auto; max-width: 34rem; }
+.refresh .more { margin: 0; background: var(--surface); }
+.refresh .more:disabled { opacity: .6; cursor: default; }
+.refresh .sub { flex: 1 1 14rem; }
+.refresh .sub:empty { display: none; }
 .more { margin-top: 1rem; min-height: 2.5rem; padding: 0 1rem; background: var(--raised); border: 1px solid var(--line); border-radius: 7px; cursor: pointer; }
 
 .game { display: grid; grid-template-columns: minmax(0, 34rem) minmax(18rem, 1fr); gap: 1.25rem 1.75rem; align-items: start; }
@@ -138,5 +143,6 @@ tbody tr.link:hover { background: var(--raised); }
   .card { grid-column: 1 / -1; padding: 1rem; }
   .game { grid-template-columns: minmax(0, 1fr); }
   .who { margin-left: 0; width: 100%; }
+  .refresh { margin-left: 0; width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

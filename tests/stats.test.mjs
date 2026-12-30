@@ -3,6 +3,7 @@ import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import * as S from '../site/stats.js';
+import { fromChesscom, fromLichess, monthsSince } from '../site/fresh.js';
 
 const game = (changes = {}) => ({
   id: 'x', end: 1_700_000_000, class: 'blitz', rated: true, color: 'w', rating: 900,
@@ -62,6 +63,28 @@ test('games left by the player are rated by their last position', () => {
 test('grade order matches the pipeline', () => {
   const source = readFileSync(new URL('../pipeline/analysis.py', import.meta.url), 'utf8');
   assert.equal(source.match(/^GRADES = "(\w+)"/m)[1], S.GRADES);
+});
+
+test('months are listed across the turn of the year', () => {
+  assert.deepEqual(monthsSince(Date.UTC(2026, 10, 30) / 1000, new Date(Date.UTC(2027, 0, 1))), ['2026/11', '2026/12', '2027/01']);
+});
+
+test('games loaded in the browser look like those of the pipeline', { skip: !process.env.PYTHON }, () => {
+  const script = `
+import json
+from pipeline import chesscom, lichess
+from tests.test_pipeline import raw_game, lichess_game
+cc = [raw_game(), raw_game(rules="chess960"), raw_game(eco=None), raw_game(accuracies={"white": 81.26, "black": 70.0}),
+      raw_game(white={"username": "ME", "rating": 1, "result": "timevsinsufficient"}, black={"username": "O", "rating": 2, "result": "timevsinsufficient"})]
+names = [*lichess.FAMILIES, "Queen's Gambit Declined: Exchange, Main", "Gr\\u00fcnfeld Defense", "Van't Kruijs Opening", "Ruy Lopez: Berlin"]
+li = [lichess_game(opening={"eco": "A00", "name": n}) for n in names]
+li += [lichess_game(), lichess_game(opening={"eco": "A43", "name": "Benoni Defense: Old Benoni"}), lichess_game(opening=None),
+       lichess_game(status="outoftime", winner=None), lichess_game(status="aborted"), lichess_game(speed="correspondence", clock=None, daysPerTurn=3),
+       lichess_game(clock={"initial": 180, "increment": 2})]
+print(json.dumps([[r, m.summarize(r, "me") if m.is_supported(r) else None] for m, rs in ((chesscom, cc), (lichess, li)) for r in rs] + [len(cc)]))`;
+  const cases = JSON.parse(execFileSync(process.env.PYTHON, ['-c', script], { cwd: new URL('..', import.meta.url) }));
+  const split = cases.pop();
+  cases.forEach(([raw, expected], i) => assert.deepEqual((i < split ? fromChesscom : fromLichess)(raw, 'me'), expected));
 });
 
 test('board positions match FENs of python-chess', { skip: !process.env.PYTHON }, async () => {
