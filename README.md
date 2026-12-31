@@ -4,7 +4,7 @@ Holt automatisch deine Partien von Chess.com und Lichess, analysiert sie mit Sto
 
 ## So funktioniert es
 
-1. Ein GitHub-Workflow fragt laut Zeitplan stündlich (GitHub lässt Termine oft aus) die öffentlichen Schnittstellen von Chess.com und Lichess nach neuen Partien.
+1. Ein GitHub-Workflow fragt laut Zeitplan viermal pro Stunde (GitHub lässt viele Termine aus) die öffentlichen Schnittstellen von Chess.com und Lichess nach neuen Partien.
 2. Stockfish 17.1 bewertet jede Stellung der noch nicht analysierten Partien.
 3. Die Ergebnisse landen als JSON in `data/`, die Webseite wird neu veröffentlicht.
 
