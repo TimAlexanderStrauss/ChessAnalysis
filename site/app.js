@@ -136,9 +136,9 @@ function addGames(list) {
   return fresh.length;
 }
 
-// A game can appear at the source some minutes after it ended, so an empty search is repeated.
-const RETRY_SECONDS = 30;
-const RETRIES = 10;
+// Chess.com was seen serving the same cached answer for 11 minutes, so an empty search is repeated.
+const RETRY_SECONDS = 60;
+const RETRIES = 15;
 let retry = null;
 
 async function loadNew() {
@@ -160,13 +160,13 @@ async function search(retries) {
   const list = results.flatMap((r, i) => (r.value ?? []).map((g) => ({ ...g, site: sites[i], local: true })));
   const added = addGames(list);
   const waiting = games.filter((g) => g.local).length;
-  const again = !added && !failed.length && retries > 0;
+  const again = !added && retries > 0;
   if (again) retry = setTimeout(() => search(retries - 1), RETRY_SECONDS * 1000);
   const text = [
     added ? `${plural(added, 'neue Partie', 'neue Partien')} geladen.` : failed.length ? '' : `Keine neue Partie seit ${time(games.at(-1).end)} Uhr.`,
-    again ? 'Manche erscheinen verspätet, die Suche läuft fünf Minuten weiter.' : '',
+    again ? 'Chess.com liefert oft gut 10 Minuten verspätet, die Suche läuft 15 Minuten weiter.' : '',
     waiting ? `${plural(waiting, 'Partie wartet', 'Partien warten')} auf die Analyse.` : '',
-    failed.length ? `${failed.map((site) => SITES[site][0]).join(' und ')} antwortet gerade nicht. Versuch es später noch einmal.` : '',
+    failed.length ? `${failed.map((site) => SITES[site][0]).join(' und ')} antwortet gerade nicht.${again ? '' : ' Versuch es später noch einmal.'}` : '',
   ].filter(Boolean).join(' ');
   const changed = text !== refresh.text;
   refresh = { busy: false, text, analyse: waiting > 0 };

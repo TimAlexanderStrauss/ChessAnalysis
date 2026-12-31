@@ -10,7 +10,7 @@ Holt automatisch deine Partien von Chess.com und Lichess, analysiert sie mit Sto
 
 Beim ersten Mal sind viele Partien offen. Jeder Lauf rechnet dann etwa 20 Minuten, veröffentlicht den Zwischenstand und startet sich selbst neu, bis alles fertig ist. Rating, Eröffnungen und Ergebnisse sind schon nach dem ersten Lauf vollständig.
 
-**Neue Partien laden:** Der Knopf auf der Seite holt neue Partien sofort direkt von Chess.com und Lichess. Sie zählen dann schon bei Rating, Ergebnissen und Eröffnungen mit und bleiben in diesem Browser gespeichert. Eine gerade beendete Partie kann bei der Plattform verspätet erscheinen, deshalb sucht die Seite fünf Minuten lang weiter. Die Engine-Analyse kommt mit dem nächsten automatischen Lauf, oder sofort über **Actions → Partien aktualisieren → Run workflow**.
+**Neue Partien laden:** Der Knopf auf der Seite holt neue Partien sofort direkt von Chess.com und Lichess. Sie zählen dann schon bei Rating, Ergebnissen und Eröffnungen mit und bleiben in diesem Browser gespeichert. Chess.com liefert zwischengespeicherte Antworten teils über 10 Minuten lang aus, eine gerade beendete Partie kann also verspätet erscheinen. Deshalb sucht die Seite 15 Minuten lang weiter. Die Engine-Analyse kommt mit dem nächsten automatischen Lauf, oder sofort über **Actions → Partien aktualisieren → Run workflow**.
 
 ## Einrichten
 
