@@ -51,6 +51,7 @@ const signed = (value, digits = 0) => {
 /** Score with its uncertainty; below five games a percentage would only mislead. */
 const scoreText = (row) => (row.n < 5 ? 'zu wenige' : `${percent(row.value)} ± ${num(row.margin)}`);
 const day = (t) => new Date(t * 1000).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
+const time = (t) => new Date(t * 1000).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(', ', ' um ');
 const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
 const moveNumber = (ply) => `${Math.floor(ply / 2) + 1}${ply % 2 ? '…' : '.'}`;
 const badge = (grade) => (GRADES[grade][1] ? h(`span.badge.g-${grade}`, { title: GRADES[grade][0] }, GRADES[grade][1]) : null);
@@ -135,9 +136,22 @@ function addGames(list) {
   return fresh.length;
 }
 
+// A game can appear at the source some minutes after it ended, so an empty search is repeated.
+const RETRY_SECONDS = 30;
+const RETRIES = 10;
+let retry = null;
+
 async function loadNew() {
-  refresh = { busy: true, text: '', analyse: false };
-  redraw();
+  await search(RETRIES);
+}
+
+async function search(retries) {
+  clearTimeout(retry);
+  const first = retries === RETRIES;
+  if (first) {
+    refresh = { busy: true, text: '', analyse: false };
+    redraw();
+  }
   const sites = Object.keys(players);
   const results = await Promise.allSettled(sites.map((site) =>
     loaders[site](players[site], games.findLast((g) => g.site === site).end)));
@@ -146,13 +160,17 @@ async function loadNew() {
   const list = results.flatMap((r, i) => (r.value ?? []).map((g) => ({ ...g, site: sites[i], local: true })));
   const added = addGames(list);
   const waiting = games.filter((g) => g.local).length;
+  const again = !added && !failed.length && retries > 0;
+  if (again) retry = setTimeout(() => search(retries - 1), RETRY_SECONDS * 1000);
   const text = [
-    added ? `${plural(added, 'neue Partie', 'neue Partien')} geladen.` : failed.length ? '' : 'Keine neuen Partien.',
-    waiting ? `${plural(waiting, 'Partie wartet', 'Partien warten')} auf die Analyse, sie läuft stündlich.` : '',
+    added ? `${plural(added, 'neue Partie', 'neue Partien')} geladen.` : failed.length ? '' : `Keine neue Partie seit ${time(games.at(-1).end)} Uhr.`,
+    again ? 'Manche erscheinen verspätet, die Suche läuft fünf Minuten weiter.' : '',
+    waiting ? `${plural(waiting, 'Partie wartet', 'Partien warten')} auf die Analyse.` : '',
     failed.length ? `${failed.map((site) => SITES[site][0]).join(' und ')} antwortet gerade nicht. Versuch es später noch einmal.` : '',
   ].filter(Boolean).join(' ');
+  const changed = text !== refresh.text;
   refresh = { busy: false, text, analyse: waiting > 0 };
-  redraw();
+  if (first || changed) redraw(); // repeated searches must not disturb the reader
 }
 
 /** Draw the current page again, unless the reader opened a single game meanwhile. */
